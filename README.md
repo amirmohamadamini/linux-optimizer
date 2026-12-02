@@ -54,7 +54,7 @@
     - **Skipped if the server already has SWAP** (e.g. created by your VPS provider).
 
 
-7. Optimize the [SYSCTL](https://github.com/hawshemi/Linux-Optimizer/blob/main/files/sysctl.conf) Configs:
+7. Optimize the SYSCTL ([Ubuntu/Debian](scripts/apt-optimizer.sh#L570), [DNF distributions](scripts/dnf-optimizer.sh#L169)) Configs:
     - Optimize File System Settings.
     - Optimize Network Core Settings.
     - Optimize `SWAP`.
@@ -68,7 +68,7 @@
     *Settings are written to `/etc/sysctl.d/99-linux-optimizer.conf` (Debian 13 and Ubuntu 26.04 no longer have `/etc/sysctl.conf`). If `/etc/sysctl.conf` exists, it is backed up at `/etc/sysctl.conf.bak`.*
 
     
-8. Optimize [SSH](https://github.com/hawshemi/Linux-Optimizer/blob/main/files/sshd_config):
+8. Optimize SSH ([Ubuntu/Debian](scripts/apt-optimizer.sh#L796), [DNF distributions](scripts/dnf-optimizer.sh#L501)):
     - Disable DNS lookups for connecting clients.
     - Remove less efficient encryption ciphers.
     - Enable and Configure TCP keep-alive messages.
@@ -79,7 +79,7 @@
     *Settings are written to `/etc/ssh/sshd_config.d/01-linux-optimizer.conf`. The config is checked with `sshd -t` before restarting SSH, and rolled back if invalid. Original file is backed up at `/etc/ssh/sshd_config.bak`.*
    
 
-9. Optimize the [System Limits](https://github.com/hawshemi/Linux-Optimizer/blob/main/files/profile):
+9. Optimize the System Limits ([Ubuntu/Debian](scripts/apt-optimizer.sh#L853), [DNF distributions](scripts/dnf-optimizer.sh#L537)):
     - Soft and Hard *ulimit* `-c -d -f -i -l -n -q -s -u -v -x` optimizations.
     - Open files limit (`1048576`) for systemd services too (xray, nginx, ...), not only login shells.
     
