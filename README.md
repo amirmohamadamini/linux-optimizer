@@ -40,7 +40,7 @@
 
 4. Install Useful Packages:
 
-    _`apt-transport-https`_ _`apt-utils`_ _`autoconf`_ _`automake`_ _`bash-completion`_ _`bc`_ _`bind9-dnsutils`_ _`binutils`_ _`binutils-common`_ _`binutils-x86-64-linux-gnu`_ _`btop`_ _`build-essential`_ _`busybox`_ _`ca-certificates`_ _`certbot`_ _`cron`_ _`curl`_ _`dialog`_ _`epel-release`_ _`gnupg2`_ _`git`_ _`haveged`_ _`htop`_ _`iperf3`_ _`jq`_ _`keyring`_ _`libsodium-dev`_ _`libssl-dev`_ _`libsqlite3-dev`_ _`libtool`_ _`locales`_ _`lsb-release`_ _`make`_ _`mtr-tiny`_ _`nano`_ _`ncdu`_ _`net-tools`_ _`nload`_ _`pkg-config`_ _`preload`_ _`python3`_ _`python3-pip`_ _`qrencode`_ _`socat`_ _`screen`_ _`software-properties-common`_ _`ufw`_ _`unzip`_ _`vim`_ _`vnstat`_ _`wget`_ _`wireguard-tools`_ _`xxd`_ _`zip`_
+    _`apt-transport-https`_ _`apt-utils`_ _`autoconf`_ _`automake`_ _`bash-completion`_ _`bc`_ _`bind9-dnsutils`_ _`binutils`_ _`binutils-common`_ _`binutils-x86-64-linux-gnu`_ _`btop`_ _`build-essential`_ _`busybox`_ _`ca-certificates`_ _`certbot`_ _`cron`_ _`curl`_ _`dialog`_ _`epel-release`_ _`file`_ _`gnupg2`_ _`git`_ _`haveged`_ _`htop`_ _`iperf3`_ _`jq`_ _`keyring`_ _`libsodium-dev`_ _`libssl-dev`_ _`libsqlite3-dev`_ _`libtool`_ _`locales`_ _`lsof`_ _`lsb-release`_ _`make`_ _`mtr-tiny`_ _`nano`_ _`ncdu`_ _`net-tools`_ _`nload`_ _`pkg-config`_ _`preload`_ _`python3`_ _`python3-pip`_ _`qrencode`_ _`rsync`_ _`socat`_ _`screen`_ _`software-properties-common`_ _`strace`_ _`tcpdump`_ _`tmux`_ _`traceroute`_ _`tree`_ _`ufw`_ _`unzip`_ _`vim`_ _`vnstat`_ _`wget`_ _`wireguard-tools`_ _`xxd`_ _`zip`_
 
     *Packages that don't exist on your release (e.g. `software-properties-common` on Debian 13) are skipped instead of breaking the install.*
 

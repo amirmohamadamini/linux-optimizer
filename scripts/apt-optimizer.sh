@@ -464,10 +464,10 @@ installations() {
     apt_get update
 
     ## Networking packages
-    apt_install_available apt-transport-https vnstat nload wireguard-tools iperf3 mtr-tiny bind9-dnsutils
+    apt_install_available apt-transport-https vnstat nload wireguard-tools iperf3 mtr-tiny bind9-dnsutils tcpdump traceroute
 
     ## System utilities
-    apt_install_available apt-utils bash-completion busybox ca-certificates cron curl gnupg2 locales lsb-release nano preload screen software-properties-common ufw unzip vim wget xxd zip ncdu
+    apt_install_available apt-utils bash-completion busybox ca-certificates cron curl file gnupg2 locales lsof lsb-release nano preload rsync screen software-properties-common tmux tree ufw unzip vim wget xxd zip ncdu
 
     ## Programming and development tools
     apt_install_available autoconf automake build-essential git libtool make pkg-config python3 python3-pip
@@ -476,7 +476,7 @@ installations() {
     apt_install_available bc binutils binutils-common binutils-x86-64-linux-gnu "$archive_keyring" haveged jq libsodium-dev libsqlite3-dev libssl-dev qrencode socat
 
     ## Miscellaneous
-    apt_install_available dialog htop btop net-tools certbot
+    apt_install_available dialog htop btop net-tools certbot strace
 
     echo
     green_msg 'Useful Packages Installed Succesfully.'

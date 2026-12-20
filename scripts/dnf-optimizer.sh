@@ -116,7 +116,7 @@ installations() {
     ## System utilities
     local extra_packages=()
     [ "$IS_FEDORA" -eq 1 ] && extra_packages+=(busybox)
-    sudo dnf -y install bash-completion "${extra_packages[@]}" ca-certificates crontabs curl dnf-plugins-core dnf-utils gnupg2 nano screen ufw unzip vim wget zip
+    sudo dnf -y install bash-completion "${extra_packages[@]}" ca-certificates crontabs curl dnf-plugins-core dnf-utils file gnupg2 lsof nano rsync screen tmux tree ufw unzip vim wget zip
 
     ## Programming and development tools
     sudo dnf -y install autoconf automake bash-completion git libtool make pkg-config python3 python3-pip
@@ -124,8 +124,11 @@ installations() {
     ## Additional libraries and dependencies
     sudo dnf -y install bc binutils haveged jq libsodium libsodium-devel PackageKit qrencode socat
 
+    ## Networking packages
+    sudo dnf -y install net-tools tcpdump traceroute
+
     ## Miscellaneous
-    sudo dnf -y install dialog htop net-tools
+    sudo dnf -y install dialog htop strace
 
     echo
     green_msg 'Useful Packages Installed Succesfully.'
