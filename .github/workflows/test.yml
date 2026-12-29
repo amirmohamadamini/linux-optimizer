@@ -17,10 +17,11 @@ jobs:
   dnf:
     runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         image: ["fedora:latest", "almalinux:9"]
     container: ${{ matrix.image }}
     steps:
-      - run: dnf -y install git gnupg2 openssh-server
+      - run: dnf -y install diffutils git gnupg2 openssh-server
       - uses: actions/checkout@v4
       - run: bash tests/shared.sh
