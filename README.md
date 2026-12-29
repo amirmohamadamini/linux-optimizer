@@ -36,7 +36,12 @@
     - Enable BBRv3.
     - CloudFlare TCP Optimizations.
     - Skipped automatically on containers (LXC/OpenVZ), Secure Boot, and releases XanMod doesn't support.
-    - More Details: https://xanmod.org
+    - Options **1** and **11** use [official XanMod](https://xanmod.org/) by default. On servers in Iran where upstream is blocked, select `tuna` for [Tsinghua University's TUNA mirror](https://mirrors.tuna.tsinghua.edu.cn/help/xanmod/) in China. Enter keeps the current choice. The ArvanCloud setting is only a hint.
+    - To change or repair the repository while running XanMod, choose **11**, answer **y**, then enter `official` to return to `https://deb.xanmod.org` or `tuna` to use `https://mirrors.tuna.tsinghua.edu.cn/xanmod`. This only updates the repository and key. Option 11 skips the general upgrade and cleanup.
+    - For scripted menu input, run `sudo XANMOD_MIRROR=tuna bash linux-optimizer.sh` or `sudo XANMOD_MIRROR=official bash linux-optimizer.sh` and select **1** or **11**. These are the only accepted values. Piped input gets no extra mirror questions. With the variable unset, a running XanMod kernel normally skips setup.
+    - The optimizer checks the installed key, then tries XanMod's `archive.key` and Ubuntu's HTTPS keyserver against the pinned primary fingerprint `D38D 7D1D A134 9567 ADED  882D 86F7 D09E E734 E623`. Key download failures stop setup independently of the package mirror.
+    - Each source must provide signed metadata for the system codename and an amd64 package in `main` for the CPU level or its LTS fallback. The optimizer prefers upstream if TUNA's signed date or package version is behind. If upstream is unavailable, check the displayed signed date. The optimizer enforces repository expiry, a 30-day age limit and a check against previously verified releases.
+    - The managed files are `/etc/apt/sources.list.d/xanmod-release.list` and `/usr/share/keyrings/xanmod-archive-keyring.gpg`. A failed install restores their previous contents. The installer leaves the current kernel available and prompts before rebooting.
 
 4. Install Useful Packages:
 
@@ -188,7 +193,7 @@ System:
 8  - Install Useful Packages.
 9  - Make SWAP (2Gb). (Skipped if SWAP already exists)
 10 - Optimize the System Limits.
-11 - Install XanMod Kernel.
+11 - Install XanMod Kernel or change its repository.
 
 Network:
 12 - Optimize the Network settings. (sysctl, BBR)

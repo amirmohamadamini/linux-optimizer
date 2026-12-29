@@ -182,14 +182,10 @@ ask_reboot() {
 }
 
 
-## Older versions of this script added XanMod's "releases" suite, which no longer exists
-## and makes "apt update" fail. Point it to this release's suite instead.
+## Repair the obsolete suite only after checking its replacement.
 fix_old_xanmod_repo() {
-    local list="/etc/apt/sources.list.d/xanmod-release.list"
-    if [ -f "$list" ] && grep -q ' releases main' "$list"; then
-        . /etc/os-release
-        sed -i "s/ releases main/ $VERSION_CODENAME main/" "$list"
-        yellow_msg "Fixed the old XanMod repository entry ($list)."
+    if grep -qsE '^deb .*(deb\.xanmod\.org|mirrors\.tuna\.tsinghua\.edu\.cn/xanmod)/? +releases +main' "$XANMOD_LIST"; then
+        install_xanmod repair
     fi
 }
 
@@ -329,25 +325,214 @@ disable_terminal_ads() {
 }
 
 
-# Install XanMod Kernel
-install_xanmod() {
-    echo
-    yellow_msg 'Checking XanMod...'
-    echo
-    sleep 0.5
+# XanMod Kernel
+XANMOD_LIST=/etc/apt/sources.list.d/xanmod-release.list
+XANMOD_KEY=/usr/share/keyrings/xanmod-archive-keyring.gpg
+XANMOD_OFFICIAL=https://deb.xanmod.org
+XANMOD_TUNA=https://mirrors.tuna.tsinghua.edu.cn/xanmod
+## Primary fingerprint checked against https://dl.xanmod.org/archive.key.
+XANMOD_FPR=D38D7D1DA1349567ADED882D86F7D09EE734E623
 
-    if uname -r | grep -q 'xanmod'; then
-        green_msg 'XanMod is already installed.'
-        echo
-        sleep 0.5
-        return 0
+## Import into a private key database. Never give APT the whole download.
+xanmod_key() {
+    local candidate fingerprint
+    local -x GNUPGHOME="$tmp/gnupg"
+    mkdir -m 700 "$GNUPGHOME" || return 1
+    for candidate in "$XANMOD_KEY" /etc/apt/keyrings/xanmod-archive-keyring.gpg \
+            https://dl.xanmod.org/archive.key \
+            "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$XANMOD_FPR"; do
+        if [[ $candidate == https://* ]]; then
+            curl -q -fsSL --proto '=https' --connect-timeout 8 --max-time 30 --retry 1 \
+                -o "$tmp/download" "$candidate" || continue
+            candidate="$tmp/download"
+        fi
+        [ -s "$candidate" ] || continue
+        gpg --batch --no-options --no-autostart --import "$candidate" 2>/dev/null || continue
+        fingerprint=$(gpg --batch --no-options --with-colons --list-keys "$XANMOD_FPR!" 2>/dev/null |
+            awk -F: '$1 == "fpr" {print $10; exit}')
+        [ "$fingerprint" = "$XANMOD_FPR" ] || continue
+        if gpg --batch --no-options --export "$XANMOD_FPR!" > "$tmp/key.gpg" && [ -s "$tmp/key.gpg" ]; then
+            return 0
+        fi
+    done
+    red_msg 'Could not verify the XanMod signing key. Check access to dl.xanmod.org or keyserver.ubuntu.com.'
+    return 1
+}
+
+## APT authenticates the indexes. Inspect the exact signed file APT used, including
+## its Codename (APT can merely warn on a mismatched distribution).
+xanmod_date() {
+    local release
+    release=$(gpgv --keyring "$tmp/key.gpg" --output - "$1" 2>/dev/null) || return 1
+    grep -Fxq "Codename: $VERSION_CODENAME" <<< "$release" || return 1
+    grep -Eq '^[[:space:]]+[[:xdigit:]]{64} [1-9][0-9]* main/binary-amd64/Packages(\.gz|\.xz)?$' <<< "$release" || return 1
+    local stamp
+    stamp=$(sed -n 's/^Date: //p' <<< "$release")
+    [ -n "$stamp" ] && date -u -d "$stamp" +%s
+}
+
+## Each probe has its own source, empty lists and no installed package candidates.
+xanmod_probe() {
+    local name="$1" base="$2" dir="$tmp/$1" pkg version
+    local opts=(-o "Dir::Etc::sourcelist=$dir/repo.list" -o Dir::Etc::sourceparts=-
+        -o "Dir::State::lists=$dir/lists" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=)
+    mkdir -p "$dir/lists" || return 1
+    ## Cap the lifetime at 30 days when Valid-Until is missing.
+    echo "deb [arch=amd64 valid-until-max=2592000 signed-by=$tmp/key.gpg] $base $VERSION_CODENAME main" > "$dir/repo.list" || return 1
+    apt_get "${opts[@]}" -o APT::Update::Error-Mode=any update || return 1
+    dates[$name]=$(xanmod_date "$dir"/lists/*_InRelease) || return 1
+    for pkg in "$kernel_pkg" "$lts_pkg"; do
+        version=$(LC_ALL=C apt-cache "${opts[@]}" -o Dir::State::status=/dev/null policy "$pkg" |
+            awk '$1 == "Candidate:" && $2 != "(none)" {print $2}')
+        if [ -n "$version" ]; then
+            packages[$name]=$pkg
+            versions[$name]=$version
+            return 0
+        fi
+        [ "$pkg" = "$lts_pkg" ] && break
+    done
+    return 1
+}
+
+## Compare signed dates even when the metapackage hasn't changed.
+choose_xanmod_repo() {
+    if xanmod_probe official "$XANMOD_OFFICIAL"; then
+        if [ "$mirror" = official ]; then
+            return 0
+        fi
+    elif [ "$mirror" = official ]; then
+        return 1
     fi
 
-    ## Cases where a new kernel can't (or must not) be installed.
-    if [ "$(uname -m)" != "x86_64" ]; then
-        red_msg 'XanMod only supports x86-64 CPUs. Skipping.'
-        echo
+    xanmod_probe tuna "$XANMOD_TUNA" || return 1
+    yellow_msg "TUNA signed release: $(date -u -d "@${dates[tuna]}")"
+    if [ -n "${dates[official]}" ] && (( dates[tuna] < dates[official] )); then
+        yellow_msg 'TUNA has an older signed release. Checking the official candidate.'
+        mirror=official
+        [ -n "${packages[official]}" ] || return 1
+    elif [ -n "${packages[official]}" ]; then
+        if { [ "${packages[tuna]}" != "$kernel_pkg" ] && [ "${packages[official]}" = "$kernel_pkg" ]; } ||
+                { [ "${packages[tuna]}" = "${packages[official]}" ] &&
+                    dpkg --compare-versions "${versions[tuna]}" lt "${versions[official]}"; }; then
+            yellow_msg 'TUNA is behind. Using the official XanMod repository.'
+            mirror=official
+        fi
+    else
+        yellow_msg 'Official XanMod packages unavailable. Cannot confirm mirror parity.'
+    fi
+    return 0
+}
+
+## Stage in the destination directory so rename stays on the same filesystem.
+xanmod_replace() {
+    local stage
+    stage=$(mktemp "$2.XXXXXXXX") || return 1
+    if ! cp -p "$1" "$stage" || ! mv -fT "$stage" "$2"; then
+        rm -f "$stage"
+        return 1
+    fi
+}
+
+rollback_xanmod() {
+    local file="$1" backup="$2"
+    if [ -e "$backup" ]; then
+        xanmod_replace "$backup" "$file" || red_msg "Could not restore $file."
+    else
+        rm -f "$file"
+    fi
+}
+
+## Bash passes the local paths, CPU selection and requested mirror to the helpers.
+configure_xanmod() (
+    local tmp file previous lists pkg version
+    local -A dates packages versions
+    ## A second optimizer run must not roll back a concurrent switch.
+    local lock_fd
+    exec {lock_fd}</etc/apt/sources.list.d || return 1
+    flock -n "$lock_fd" || { red_msg 'Another XanMod setup is running.'; return 1; }
+    tmp=$(mktemp -d) || return 1
+    trap 'rm -rf "$tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    ## _apt needs to traverse the directory and read the public key.
+    chmod 711 "$tmp" || return 1
+    umask 022
+    APT_OPTS+=(-o Acquire::Retries=2 -o Acquire::https::Timeout=30 -o Acquire::http::Timeout=30)
+    xanmod_key || return 1
+    chmod 644 "$tmp/key.gpg" || return 1
+    if ! choose_xanmod_repo; then
+        red_msg "No verified XanMod candidate from $mirror for $VERSION_CODENAME (amd64)."
+        return 1
+    fi
+
+    ## Remember the last successful signed date even after APT cleans its lists.
+    local state="/var/lib/linux-optimizer/xanmod-$VERSION_CODENAME"
+    for file in "$state" /var/lib/apt/lists/{deb.xanmod.org,mirrors.tuna.tsinghua.edu.cn_xanmod}_dists_"${VERSION_CODENAME}_InRelease"; do
+        [ -f "$file" ] || continue
+        previous=$(xanmod_date "$file") || continue
+        if (( dates[$mirror] < previous )); then
+            red_msg 'Refusing older XanMod metadata.'
+            return 1
+        fi
+    done
+
+    local base="$XANMOD_OFFICIAL"
+    [ "$mirror" = tuna ] && base="$XANMOD_TUNA"
+    ## Keep comments and unrelated sources, collapsing all historical XanMod lines.
+    if [ -f "$XANMOD_LIST" ]; then
+        sed -E "\#$managed#d" "$XANMOD_LIST" > "$tmp/source" || return 1
+    fi
+    echo "deb [arch=amd64 valid-until-max=2592000 signed-by=$XANMOD_KEY] $base $VERSION_CODENAME main" >> "$tmp/source" || return 1
+    chmod 644 "$tmp/source" || return 1
+    lists="$tmp/$mirror/lists"
+    install -m 644 "$lists"/*_InRelease "$tmp/verified" || return 1
+    pkg=${packages[$mirror]}
+    version=${versions[$mirror]}
+
+    mkdir -p /var/lib/linux-optimizer /usr/share/keyrings || return 1
+    mkdir -m 700 "$tmp/backup" || return 1
+    [ ! -e "$XANMOD_KEY" ] || cp -p "$XANMOD_KEY" "$tmp/backup/key" || return 1
+    [ ! -e "$XANMOD_LIST" ] || cp -p "$XANMOD_LIST" "$tmp/backup/list" || return 1
+    trap 'rollback_xanmod "$XANMOD_LIST" "$tmp/backup/list"
+          rollback_xanmod "$XANMOD_KEY" "$tmp/backup/key"
+          rm -rf "$tmp"' EXIT
+    xanmod_replace "$tmp/key.gpg" "$XANMOD_KEY" && xanmod_replace "$tmp/source" "$XANMOD_LIST" || return 1
+
+    if [ "$repo_only" = 0 ]; then
+        ## Resolve distro dependencies from existing lists, keeping only the freshly
+        ## verified XanMod index. APT checks package hashes and retries stalled transfers.
+        for file in /var/lib/apt/lists/*; do
+            [ -f "$file" ] || continue
+            case "${file##*/}" in
+                lock|deb.xanmod.org_*|mirrors.tuna.tsinghua.edu.cn_xanmod_*) continue ;;
+            esac
+            ln -s "$file" "$lists/" || return 1
+        done
+        apt_get -o "Dir::State::lists=$lists" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= \
+            --no-remove install "$pkg=$version" || return 1
+    fi
+    xanmod_replace "$tmp/verified" "$state" || return 1
+    trap 'rm -rf "$tmp"' EXIT
+    green_msg "XanMod repository: $base ($VERSION_CODENAME main)."
+    if [ "$repo_only" = 0 ]; then
+        green_msg "Installed $pkg. Reboot to apply the new kernel."
+    fi
+    return 0
+)
+
+install_xanmod() {
+    local action="${1:-}" mirror="${XANMOD_MIRROR:-}" repo_only=0 cpu_level answer
+    local managed='^[[:space:]]*deb[[:space:]]+(\[[^]]+\][[:space:]]+)?https?://(deb\.xanmod\.org|mirrors\.tuna\.tsinghua\.edu\.cn/xanmod)/?[[:space:]]+'
+    yellow_msg 'Checking XanMod...'
+    if [ "$(uname -m)" != x86_64 ]; then
+        yellow_msg 'Official XanMod builds target x86-64. Skipping XanMod.'
         return 0
+    fi
+    if uname -r | grep -q xanmod || [ "$action" = repair ]; then
+        repo_only=1
+        if [ -z "$mirror" ] && [ "$action" != repair ]; then
+            green_msg 'XanMod is already installed.'
+            [ "$action" = menu ] && [ -t 0 ] && ask_yes_no 'Change or repair the XanMod repository?' || return 0
+        fi
     fi
     if is_container; then
         red_msg 'This server is a container (LXC/OpenVZ/...) and uses the host kernel. Skipping XanMod.'
@@ -360,24 +545,41 @@ install_xanmod() {
         return 0
     fi
 
-    ## XanMod publishes one suite per release (noble, resolute, bookworm, trixie, ...).
-    . /etc/os-release
-    local codename="$VERSION_CODENAME"
-    if ! curl -fsS --max-time 20 -o /dev/null "http://deb.xanmod.org/dists/$codename/Release"; then
-        red_msg "XanMod has no packages for '$codename' (needs Ubuntu 24.04+ / Debian 12+) or deb.xanmod.org is unreachable. Skipping."
-        echo
-        sleep 2
+    if [[ ! $VERSION_CODENAME =~ ^[a-z][a-z0-9-]*$ ]] ||
+            { [ "$ID" = ubuntu ] && dpkg --compare-versions "$VERSION_ID" lt 24.04; } ||
+            { [ "$ID" = debian ] && dpkg --compare-versions "$VERSION_ID" lt 12; }; then
+        yellow_msg 'XanMod requires Ubuntu 24.04+ or Debian 12+ with a supported codename. Skipping.'
         return 0
     fi
+    if [ -z "$mirror" ]; then
+        mirror=official
+        if grep -sE "$managed" "$XANMOD_LIST" | grep -qF 'mirrors.tuna.tsinghua.edu.cn/xanmod'; then
+            mirror=tuna
+        fi
+        if [ -t 0 ] && [ "$action" != repair ]; then
+            if grep -qsF 'linux-optimizer: ArvanCloud mirror' "/etc/apt/sources.list.d/$ID.sources"; then
+                yellow_msg 'ArvanCloud APT mirror detected.'
+            fi
+            yellow_msg 'For servers in Iran, Tsinghua University TUNA (China) is an alternative to deb.xanmod.org.'
+            read -r -p "XanMod repository [official/tuna, Enter for $mirror]: " answer || answer=
+            mirror=${answer:-$mirror}
+        fi
+    fi
+    case "$mirror" in
+        official|tuna) ;;
+        *) red_msg 'XANMOD_MIRROR must be official or tuna.'; return 1 ;;
+    esac
 
-    echo
-    yellow_msg 'XanMod not found. Installing XanMod Kernel...'
-    echo
-    sleep 0.5
-
-    ## Install dependencies
-    apt_get update
-    apt_get install wget curl gpg
+    ## Avoid adding a second Signed-By for a manually configured repository.
+    local file
+    for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.{list,sources}; do
+        [ -f "$file" ] || continue
+        if grep -vE "$managed" "$file" | grep -Eq '^[^#]*(deb\.xanmod\.org|mirrors\.tuna\.tsinghua\.edu\.cn/xanmod)(/|[[:space:]]|$)' ||
+                { [ "$file" != "$XANMOD_LIST" ] && grep -Eq "$managed" "$file"; }; then
+            red_msg "Another XanMod source exists in $file. Skipping."
+            return 1
+        fi
+    done
 
     ## Check the CPU level
     cpu_level=$(awk -f - <<EOF
@@ -387,7 +589,7 @@ install_xanmod() {
         if (level == 1 && /cx16/&&/lahf/&&/popcnt/&&/sse4_1/&&/sse4_2/&&/ssse3/) level = 2
         if (level == 2 && /avx/&&/avx2/&&/bmi1/&&/bmi2/&&/f16c/&&/fma/&&/abm/&&/movbe/&&/xsave/) level = 3
         if (level == 3 && /avx512f/&&/avx512bw/&&/avx512cd/&&/avx512dq/&&/avx512vl/) level = 4
-        if (level > 0) { print level; exit level + 1 }
+        if (level > 0) { print level; exit 0 }
         exit 1
     }
 EOF
@@ -413,44 +615,20 @@ EOF
         *) kernel_pkg="linux-xanmod-x64v$cpu_level" ;;
     esac
 
-    ## Add the XanMod repository key
-    local tmp_keyring="/tmp/xanmod-archive-keyring.gpg"
-
-    # Try downloading the GPG key from the XanMod link first, then the GitLab mirror.
-    if ! wget -qO $tmp_keyring https://dl.xanmod.org/archive.key || ! [ -s $tmp_keyring ]; then
-        if ! wget -qO $tmp_keyring https://gitlab.com/afrd.gpg || ! [ -s $tmp_keyring ]; then
-            red_msg "Both attempts to download the XanMod GPG key failed. Skipping XanMod."
-            echo
-            rm -f $tmp_keyring
-            return 1
-        fi
+    local lts_pkg="linux-xanmod-lts-x64v$(( cpu_level > 3 ? 3 : cpu_level ))"
+    if ! command -v gpg >/dev/null || ! command -v curl >/dev/null ||
+            ! command -v gpgv >/dev/null || [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
+        apt_get update
+        apt_get install curl gpg gpgv ca-certificates || return 1
     fi
-
-    gpg --dearmor --yes -o /usr/share/keyrings/xanmod-archive-keyring.gpg $tmp_keyring
-    rm -f $tmp_keyring
-
-    ## Add the XanMod repository
-    echo "deb [signed-by=/usr/share/keyrings/xanmod-archive-keyring.gpg] http://deb.xanmod.org $codename main" > /etc/apt/sources.list.d/xanmod-release.list
-
-    ## Install XanMod
-    apt_get update
-    if ! apt-cache policy "$kernel_pkg" | grep -q 'Candidate: [^(]'; then
-        kernel_pkg="linux-xanmod-lts-x64v$(( cpu_level > 3 ? 3 : cpu_level ))"
-    fi
-    if ! apt_get install "$kernel_pkg"; then
-        red_msg "Installing $kernel_pkg failed."
-        echo
-        sleep 2
+    if ! configure_xanmod; then
+        red_msg 'XanMod setup failed. Check the repository and download errors above.'
         return 1
     fi
-
-    ## Clean up
-    apt_get autoremove --purge
-
-    echo
-    green_msg "XanMod Kernel ($kernel_pkg) Installed. Reboot to Apply the new Kernel."
-    echo
-    sleep 1
+    if [ "$action" = menu ] && [ "$repo_only" = 0 ]; then
+        ask_reboot
+    fi
+    return 0
 }
 
 
@@ -1465,7 +1643,7 @@ show_menu() {
     green_msg '8  - Install Useful Packages.'
     green_msg '9  - Make SWAP (2Gb). (Skipped if SWAP already exists)'
     green_msg '10 - Optimize the System Limits.'
-    green_msg '11 - Install XanMod Kernel.'
+    green_msg '11 - Install XanMod Kernel or change its repository.'
     echo
     yellow_msg 'Network:'
     green_msg '12 - Optimize the Network settings. (sysctl, BBR)'
@@ -1652,14 +1830,8 @@ main() {
             ask_reboot
             ;;
         11)
-            complete_update
-            sleep 0.5
-
-            install_xanmod
-            sleep 0.5
-
+            install_xanmod menu || continue
             done_msg
-            ask_reboot
             ;;
         12)
             sysctl_optimizations
