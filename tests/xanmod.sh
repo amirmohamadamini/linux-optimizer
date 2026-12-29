@@ -20,7 +20,7 @@ script_dir=$(dirname "$0")
 # shellcheck disable=SC1090,SC2016
 source <(sed -e '/^check_if_running_as_root$/d; /^main$/d' \
     -e "s@/etc/apt/@$root/etc/apt/@g; s@/usr/share/keyrings@$root/usr/share/keyrings@g; s@/var/lib/@$root/var/lib/@g" \
-    -e 's/\[ -t 0 \]/[ "$interactive" = yes ]/g' "$script_dir/../scripts/apt-optimizer.sh")
+    -e 's/\[ -t 0 \]/[ "$interactive" = yes ]/g' "$script_dir/../scripts/optimizer.sh")
 export ID=ubuntu VERSION_ID=24.04 VERSION_CODENAME=noble
 green_msg() { echo "$1"; }
 yellow_msg() { echo "$1"; }
@@ -44,7 +44,8 @@ curl() {
         https://keyserver.ubuntu.com/*"$XANMOD_FPR") ;;
         *) return 1 ;;
     esac
-    cp "$root/key" "$GNUPGHOME/../download"
+    # shellcheck disable=SC2154
+    cp "$root/key" "$tmp/download"
 }
 apt_get() {
     echo "$*" >> "$root/log"
@@ -117,6 +118,19 @@ kernel=xanmod
 : > "$root/log"
 install_xanmod
 [ ! -s "$root/log" ] || fail repeat
+
+## Option 1 asks for the repository before the long update, and again after a typo.
+kernel=stock
+(complete_update() { touch "$root/updated"; }
+ read() { [ ! -e "$root/updated" ] || touch "$root/late"; builtin read "$@"; }
+ ask_remove_snap() { :; }; ask_reboot() { :; }; done_msg() { :; }; show_menu() { :; }; disable_terminal_ads() { :; }
+ installations() { exit 0; }
+ interactive=yes main <<< $'1\nTUNA\ntuna\nq')
+[ -e "$root/updated" ] && [ ! -e "$root/late" ] || fail 'question after the update'
+grep -Fq "$XANMOD_TUNA noble main" "$XANMOD_LIST" || fail 'option 1 choice'
+XANMOD_MIRROR=official install_xanmod
+kernel=xanmod
+: > "$root/log"
 
 ## Menu 11, including the repository-only prompt.
 show_menu() { :; }

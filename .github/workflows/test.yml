@@ -1,0 +1,26 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: for f in *.sh scripts/*.sh tests/*.sh; do bash -n "$f" || exit 1; done
+      - run: shellcheck -S warning linux-optimizer.sh scripts/*.sh tests/*.sh
+      - run: bash tests/shared.sh
+      - run: bash tests/xanmod.sh
+  dnf:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        image: ["fedora:latest", "almalinux:9"]
+    container: ${{ matrix.image }}
+    steps:
+      - run: dnf -y install git gnupg2 openssh-server
+      - uses: actions/checkout@v4
+      - run: bash tests/shared.sh

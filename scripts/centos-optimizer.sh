@@ -1,14 +1,12 @@
 #!/bin/bash
-# Compatibility entry point for the shared DNF optimizer.
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "$script_dir/dnf-optimizer.sh" ]; then
-    exec bash "$script_dir/dnf-optimizer.sh" "$@"
+# Old name, kept for existing links. The code is in optimizer.sh.
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
+if [[ -f "$script_dir/optimizer.sh" ]]; then
+    exec bash "$script_dir/optimizer.sh" "$@"
 fi
 
-tmp_script=$(mktemp) || exit 1
-trap 'rm -f "$tmp_script"' EXIT
-if ! wget -q "https://raw.githubusercontent.com/amirmohamadamini/linux-optimizer/refs/heads/main/scripts/dnf-optimizer.sh" -O "$tmp_script" || [ ! -s "$tmp_script" ]; then
-    echo "Could not download dnf-optimizer.sh" >&2
-    exit 1
-fi
-bash "$tmp_script" "$@"
+download=$(mktemp) || exit 1
+trap 'rm -f -- "$download"' EXIT
+url="https://raw.githubusercontent.com/amirmohamadamini/linux-optimizer/refs/heads/main/scripts/optimizer.sh"
+wget -q "$url" -O "$download" && [[ -s $download ]] || { echo "Could not download $url" >&2; exit 1; }
+bash "$download" "$@"

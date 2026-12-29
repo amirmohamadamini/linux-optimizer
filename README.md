@@ -36,7 +36,7 @@
     - Enable BBRv3.
     - CloudFlare TCP Optimizations.
     - Skipped automatically on containers (LXC/OpenVZ), Secure Boot, and releases XanMod doesn't support.
-    - Options **1** and **11** use [official XanMod](https://xanmod.org/) by default. On servers in Iran where upstream is blocked, select `tuna` for [Tsinghua University's TUNA mirror](https://mirrors.tuna.tsinghua.edu.cn/help/xanmod/) in China. Enter keeps the current choice. The ArvanCloud setting is only a hint.
+    - Options **1** and **11** use [official XanMod](https://xanmod.org/) by default. On servers in Iran where upstream is blocked, select `tuna` for [Tsinghua University's TUNA mirror](https://mirrors.tuna.tsinghua.edu.cn/help/xanmod/) in China. Enter keeps the current choice. Option **1** asks this at the start, then runs without questions until the reboot prompt. The ArvanCloud setting is only a hint.
     - To change or repair the repository while running XanMod, choose **11**, answer **y**, then enter `official` to return to `https://deb.xanmod.org` or `tuna` to use `https://mirrors.tuna.tsinghua.edu.cn/xanmod`. This only updates the repository and key. Option 11 skips the general upgrade and cleanup.
     - For scripted menu input, run `sudo XANMOD_MIRROR=tuna bash linux-optimizer.sh` or `sudo XANMOD_MIRROR=official bash linux-optimizer.sh` and select **1** or **11**. These are the only accepted values. Piped input gets no extra mirror questions. With the variable unset, a running XanMod kernel normally skips setup.
     - The optimizer checks the installed key, then tries XanMod's `archive.key` and Ubuntu's HTTPS keyserver against the pinned primary fingerprint `D38D 7D1D A134 9567 ADED  882D 86F7 D09E E734 E623`. Key download failures stop setup independently of the package mirror.
@@ -59,7 +59,7 @@
     - **Skipped if the server already has SWAP** (e.g. created by your VPS provider).
 
 
-7. Optimize the SYSCTL ([Ubuntu/Debian](scripts/apt-optimizer.sh#L570), [DNF distributions](scripts/dnf-optimizer.sh#L169)) Configs:
+7. Optimize the SYSCTL ([code](scripts/optimizer.sh)) Configs:
     - Optimize File System Settings.
     - Optimize Network Core Settings.
     - Optimize `SWAP`.
@@ -73,9 +73,8 @@
     *Settings are written to `/etc/sysctl.d/99-linux-optimizer.conf` (Debian 13 and Ubuntu 26.04 no longer have `/etc/sysctl.conf`). If `/etc/sysctl.conf` exists, it is backed up at `/etc/sysctl.conf.bak`.*
 
     
-8. Optimize SSH ([Ubuntu/Debian](scripts/apt-optimizer.sh#L796), [DNF distributions](scripts/dnf-optimizer.sh#L501)):
+8. Optimize SSH ([code](scripts/optimizer.sh)):
     - Disable DNS lookups for connecting clients.
-    - Remove less efficient encryption ciphers.
     - Enable and Configure TCP keep-alive messages.
     - Allow TCP forwarding.
     - Enable gateway ports, Tunneling and compression.
@@ -84,7 +83,7 @@
     *Settings are written to `/etc/ssh/sshd_config.d/01-linux-optimizer.conf`. The config is checked with `sshd -t` before restarting SSH, and rolled back if invalid. Original file is backed up at `/etc/ssh/sshd_config.bak`.*
    
 
-9. Optimize the System Limits ([Ubuntu/Debian](scripts/apt-optimizer.sh#L853), [DNF distributions](scripts/dnf-optimizer.sh#L537)):
+9. Optimize the System Limits ([code](scripts/optimizer.sh)):
     - Soft and Hard *ulimit* `-c -d -f -i -l -n -q -s -u -v -x` optimizations.
     - Open files limit (`1048576`) for systemd services too (xray, nginx, ...), not only login shells.
     
@@ -92,6 +91,7 @@
 10. Optimize `UFW` and open Common Ports:
     - Open Ports `SSH` (all ports sshd really listens on), `80`, `443`.
     - With `IPv6`, `TCP` & `UDP`.
+    - `firewalld` is removed, but only after `UFW` is installed.
 
 
 11. Install `Fail2ban` for SSH brute-force protection _(Ubuntu & Debian)_:
@@ -102,12 +102,13 @@
 12. Install `Nginx` from the official [nginx.org repository](https://nginx.org/en/linux_packages.html) _(Ubuntu 22.04+ & Debian 11+)_:
     - Choose `mainline` (newest features, default) or `stable`.
     - Newer than the distro's nginx, and updated by `apt upgrade` from nginx.org.
-    - The signing key is checked against the official fingerprint.
+    - Only the official nginx signing keys are trusted.
     - Already using the distro's nginx? `/etc/nginx` is backed up, and your `sites-enabled` sites and nginx user (`www-data`) are kept.
     - Installs the `certbot` nginx plugin, so you can get SSL with `certbot --nginx`.
 
 
 13. Remove `Snapd` and all snap packages _(Only on Ubuntu)_:
+    - **This permanently deletes the data of every snap** (e.g. LXD containers, Nextcloud). The script lists the snaps and asks first.
     - Snaps are removed first, then `snapd`, leftovers in `/snap`, `/var/snap`, `/var/lib/snapd`, `~/snap`.
     - `snapd` is pinned so it is never installed again.
 
@@ -123,7 +124,7 @@
 
 
 16. Install `Docker` + `Docker Compose`:
-    - From Docker's official repository (`docker-ce`, `buildx` & `compose` plugins). The signing key is checked against the official fingerprint.
+    - From Docker's official repository (`docker-ce`, `buildx` & `compose` plugins). Only Docker's official signing key is trusted.
     - `download.docker.com` blocks Iranian servers, so the ArvanCloud copy is tried next. If neither works, the distro's `docker.io` package can be installed instead _(Ubuntu & Debian)_.
     - Ports published with `docker run -p` bypass `UFW`. Use `-p 127.0.0.1:PORT:PORT` for ports that should stay private.
 
@@ -247,6 +248,13 @@ Docker:
 14 - Use the ArvanCloud mirror for Docker Hub images. (Run again to remove)
 
 q  - Exit.
+```
+
+
+## Tests
+```
+bash tests/shared.sh   # no root needed; needs gpg and sshd
+bash tests/xanmod.sh   # Ubuntu or Debian, amd64
 ```
 
 

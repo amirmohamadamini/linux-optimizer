@@ -109,7 +109,8 @@ fix_dns(){
     ## Cloudflare first, the old nameservers after it as a fallback.
     ## Writing with ">" follows the systemd-resolved symlink (sed -i would replace it with a plain file),
     ## so the change stays temporary.
-    local others old_ns
+    local others old_ns new
+    new=$(mktemp) || return 1
     others=$(grep -v '^[[:space:]]*nameserver' $DNS_PATH)
     old_ns=$(grep '^[[:space:]]*nameserver' $DNS_PATH | grep -vE '1\.1\.1\.2|1\.0\.0\.2')
     {
@@ -117,9 +118,9 @@ fix_dns(){
         echo "nameserver 1.1.1.2"
         echo "nameserver 1.0.0.2"
         [ -n "$old_ns" ] && echo "$old_ns"
-    } > /tmp/resolv.conf.new
-    cat /tmp/resolv.conf.new > $DNS_PATH
-    rm -f /tmp/resolv.conf.new
+    } > "$new"
+    cat "$new" > $DNS_PATH
+    rm -f "$new"
 
     message "$GREEN" "DNS Fixed Temporarily."
     echo
@@ -190,7 +191,7 @@ sleep 0.5
 
 
 ## Running from a cloned repo? Use the local copy (useful where GitHub is filtered or slow).
-script="$family-optimizer.sh"
+script="optimizer.sh"
 if [ -f "$SCRIPT_DIR/scripts/$script" ]; then
     bash "$SCRIPT_DIR/scripts/$script"
 elif wget -q "$REPO_RAW/scripts/$script" -O "$script" && [ -s "$script" ]; then
