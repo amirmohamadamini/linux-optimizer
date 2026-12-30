@@ -597,6 +597,24 @@ ask_xanmod_mirror() {
     done
 }
 
+## APT retries half-installed packages on every install, so their errors would look like XanMod errors.
+packages_ready() {
+    local broken
+    broken=$(dpkg-query -W -f='${db:Status-Status} ${Package}\n' |
+        awk '$1 ~ /^(half-installed|unpacked|half-configured)$/ {print $2}' | xargs)
+    [ -z "$broken" ] && return 0
+    red_msg "These packages are only half-installed: $broken"
+    red_msg 'XanMod was not installed. Fix them first, and do not reboot before that.'
+    if [[ " $broken " == *' grub-pc '* ]]; then
+        yellow_msg 'GRUB probably does not know which disk to use. List the disks: lsblk'
+        yellow_msg 'Then run this and select the whole disk that holds / or /boot (e.g. /dev/sda, not /dev/sda1):'
+        echo '  sudo DEBIAN_FRONTEND=dialog dpkg --configure grub-pc'
+    fi
+    yellow_msg 'Finish the remaining packages, then choose option 11 again:'
+    echo '  sudo dpkg --configure -a'
+    return 1
+}
+
 install_xanmod() {
     local action="${1:-}" mirror="${XANMOD_MIRROR:-}" repo_only=0 cpu_level
     yellow_msg 'Checking XanMod...'
@@ -619,6 +637,10 @@ install_xanmod() {
         official|tuna) ;;
         *) red_msg 'XANMOD_MIRROR must be official or tuna.'; return 1 ;;
     esac
+
+    if [ "$repo_only" = 0 ]; then
+        packages_ready || return 1
+    fi
 
     ## Avoid adding a second Signed-By for a manually configured repository.
     local file
