@@ -41,6 +41,7 @@
     - For scripted menu input, run `sudo XANMOD_MIRROR=tuna bash linux-optimizer.sh` or `sudo XANMOD_MIRROR=official bash linux-optimizer.sh` and select **1** or **11**. These are the only accepted values. Piped input gets no extra mirror questions. With the variable unset, a running XanMod kernel normally skips setup.
     - The optimizer checks the installed key, then tries XanMod's `archive.key` and Ubuntu's HTTPS keyserver against the pinned primary fingerprint `D38D 7D1D A134 9567 ADED  882D 86F7 D09E E734 E623`. Key download failures stop setup independently of the package mirror.
     - Each source must provide signed metadata for the system codename and an amd64 package in `main` for the CPU level or its LTS fallback. The optimizer prefers upstream if TUNA's signed date or package version is behind. If upstream is unavailable, check the displayed signed date. The optimizer enforces repository expiry, a 30-day age limit and a check against previously verified releases.
+    - If a package is only half-installed (e.g. `grub-pc` after a failed update), XanMod is not installed and the script shows how to fix it.
     - The managed files are `/etc/apt/sources.list.d/xanmod-release.list` and `/usr/share/keyrings/xanmod-archive-keyring.gpg`. A failed install restores their previous contents. The installer leaves the current kernel available and prompts before rebooting.
 
 4. Install Useful Packages:

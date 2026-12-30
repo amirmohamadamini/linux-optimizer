@@ -106,6 +106,14 @@ arch=x86_64
 VERSION_ID=22.04 install_xanmod
 [ ! -e "$root/log" ] || fail guards
 XANMOD_MIRROR=unknown expect_failure allowlist
+## Half-installed packages stop the kernel install before any download or repository change.
+dpkg-query() { printf '%s\n' 'installed bash' 'config-files old' "${grub:-installed} grub-pc"; }
+for grub in half-installed unpacked half-configured; do
+    expect_failure "$grub" > "$root/out"
+    grep -Fq 'dpkg --configure grub-pc' "$root/out" || fail 'GRUB help'
+done
+[ ! -e "$root/log" ] && [ ! -e "$XANMOD_LIST" ] || fail 'half-installed packages'
+grub=installed
 repo official 2
 repo tuna 2
 XANMOD_FPR=0000000000000000000000000000000000000000 expect_failure fingerprint
